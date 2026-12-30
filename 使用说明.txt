@@ -1,0 +1,9 @@
+BidBrick 公开网站归档  |  2026-12-30
+https://bidbrick.fun/
+
+1. 解压整个文件夹，双击 index.html 打开中文目录。view 中是渲染后的静态阅读版，样式和图片引用 online。旧网址直接展示对应目标页。静态版不运行页面脚本，表单、动画、筛选等请使用交互预览。
+2. 交互预览需要 Python 3.9 或更新版本。在本目录运行 Windows 命令 py preview.py 或 macOS/Linux 命令 python3 preview.py。浏览器将自动打开本机随机端口，也可以复制终端中的网址。按 Ctrl+C 停止。offline 版使用本地数据代替 GitHub 请求，限制外部连接，并关闭实时通知。外部链接仍可能打开真实网站。仅供浏览，请勿连接钱包、签名或转账。
+3. online 是直接下载的站点前端，保留原始代码和在线接口。包含首页、12 个子页面、9 个兼容跳转、404 页以及脚本、样式、字体和图标。源码使用 ES 模块，需 HTTP 服务。静态目录另收录 6 个草案详情、6 个对应的发布表单和 6 个创意表单。
+4. main.zip 是 https://github.com/cianmanrun/goat 的 main 分支源码快照，提交 f2b9ca2fcc8c5fe3331b2f148dd0a118fe746c4e。当前网站主要代码在 market、client 和 pages/publish.py。仓库中的 site 是历史归档。依赖按原项目锁文件安装。
+5. market-data.zip 是同一仓库 market-data 分支快照，提交 2e098093e692673dfeecae3ed7f7125fafb8c5fc。market.json 与 launches.json 在抓取时均为空数组，项目、报价和代币详情模板缺少具体记录时会显示空状态或提示。网址参数可以任意变化，目录只列出固定页面和内置示例。
+6. 本包不含私有后台、凭证、个人浏览器数据、第三方站点或实时链上服务。未测试交易或发布。重新发布前请确认相关素材和代码的使用许可。
