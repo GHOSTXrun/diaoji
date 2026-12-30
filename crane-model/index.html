@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BidCrane · 动态吊机</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#151514;color:#eee;font:15px system-ui}main{width:min(1120px,calc(100% - 28px));margin:32px auto}header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:12px}h1{font:700 21px monospace;margin:0;color:#a6d2ff}canvas{display:block;width:100%;height:auto;border:1px solid #303439;background:#151514}nav{margin-top:12px}button{background:#212529;color:#f4f2e9;border:1px solid #41484e;padding:9px 14px;cursor:pointer;font:inherit}button:focus-visible{outline:2px solid #a6d2ff}button:disabled{opacity:.45}output{color:#c9c6bb;font-size:13px}
+</style>
+<main>
+<header><h1>BidCrane / 动态吊机</h1><output id="status" aria-live="polite">吊机就绪</output></header>
+<canvas id="crane" width="1080" height="540" role="img" aria-label="深色夜空下，蓝色 ASCII 塔吊悬挂金色 Solana 币"></canvas>
+<nav aria-label="吊机控制">
+<button id="left">← 左移</button><button id="right">右移 →</button><button id="drop">放下币</button><button id="reset">复位</button><button id="pause" aria-pressed="false">暂停</button>
+</nav>
+</main>
+<script>
+const canvas = document.querySelector('#crane');
+const ctx = canvas.getContext('2d');
+const status = document.querySelector('#status');
+const dropButton = document.querySelector('#drop');
+const pauseButton = document.querySelector('#pause');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const blue = '#abd3ff';
+const gold = '#ffce78';
+const ground = 486;
+let trolley = 553;
+let target = trolley;
+let rope = 74;
+let lowered = false;
+let paused = reducedMotion;
+let time = 0;
+let previous = 0;
+
+function ink(text, x, y, color = blue, size = 15) {
+  ctx.fillStyle = color;
+  ctx.font = size + 'px monospace';
+  ctx.fillText(text, x, y);
+}
+
+function cable(x1, y1, x2, y2, color = '#8caaca') {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawYard() {
+  ctx.fillStyle = '#151514';
+  ctx.fillRect(0, 0, 1080, 540);
+  for (let i = 0; i < 108; i++) {
+    const x = (i * 157 + 30) % 1070;
+    const y = (i * i * 29 + i * 37) % 475;
+    ink(i % 8 === 0 ? '+' : '.', x, y, i % 3 ? '#3e4650' : '#6e7883', 11);
+  }
+  for (let i = 0; i < 24; i++) {
+    const rows = 3 + (i * 11 % 7);
+    for (let row = 0; row < rows; row++) {
+      ink(i % 5 === row % 5 ? '#:::#' : ':::::', 10 + i * 46, 502 - row * 9, '#32393e', 11);
+    }
+  }
+  ink('='.repeat(117), 13, 524, '#4b5866');
+  ink('+---------------+', 483, 511);
+}
+
+function drawTower() {
+  cable(858, 39, 355, 132);
+  cable(858, 39, 550, 132);
+  cable(858, 39, 976, 132);
+  ink('[A]', 847, 43, blue, 13);
+  for (let row = 0; row < 6; row++) {
+    const spread = row * 5;
+    ink('/', 854 - spread, 57 + row * 13);
+    ink('X', 858, 57 + row * 13);
+    ink('\\', 866 + spread, 57 + row * 13);
+  }
+  ink('+' + '='.repeat(68) + '+', 350, 138);
+  ink('|/\\'.repeat(23) + '|', 350, 154);
+  ink('+' + '='.repeat(68) + '+', 350, 171);
+  for (let row = 0; row < 24; row++) {
+    const parts = ['|\\   /||=', '| \\ / || ', '|  X  ||=', '| / \\ || ', '|/   \\||='];
+    ink(parts[row % parts.length], 825, 189 + row * 13);
+  }
+  ['  +------+', ' / //  //|', '| //  // |', '|===  ===|', '+--------+'].forEach((line, row) => ink(line, 742, 189 + row * 13));
+  ['[##][##]', '[##][##]', '+======+'].forEach((line, row) => ink(line, 926, 188 + row * 13, '#d2c5a8'));
+}
+
+function drawCoin(x, y) {
+  const radius = 85;
+  for (let row = -80; row <= 80; row += 6) {
+    for (let col = -84; col <= 84; col += 5) {
+      const distance = Math.hypot(col, row);
+      if (distance <= radius && distance > 66) {
+        const shimmer = Math.sin(col * .17 + row * .09 + time * 3);
+        ink('#', x + col - 2, y + row + 3, distance > 79 ? '#ffe0a2' : shimmer > .3 ? '#d89e45' : '#795327', 8);
+      }
+    }
+  }
+  for (let stripe = 0; stripe < 3; stripe++) {
+    const color = ['#20ead2', '#4fa7f9', '#a579ff'][stripe];
+    for (let row = 0; row < 4; row++) {
+      const offset = stripe === 1 ? row * 3 : -row * 3;
+      ink('/################/', x - 39 + offset, y - 32 + stripe * 25 + row * 4, color, 8);
+    }
+  }
+}
+
+function draw() {
+  drawYard();
+  drawTower();
+  const swing = reducedMotion || lowered ? 0 : Math.sin(time * 2) * 5 + (trolley - target) * .12;
+  const x = trolley + swing;
+  const hookY = 174 + rope;
+  ink('{o======o}', trolley - 43, 175, gold, 14);
+  cable(trolley - 14, 180, x - 13, hookY, gold);
+  cable(trolley + 14, 180, x + 13, hookY, gold);
+  ink('[=O=]', x - 19, hookY + 5, gold, 13);
+  drawCoin(x, hookY + 91);
+}
+
+function animate(now) {
+  const dt = Math.min((now - previous) / 1000, .04);
+  previous = now;
+  if (!paused) {
+    time += dt;
+    trolley += (target - trolley) * Math.min(1, dt * 7);
+    const nextRope = lowered ? ground - 174 - 176 : 74 + Math.sin(time * 1.5) * 3;
+    rope += (nextRope - rope) * Math.min(1, dt * 5);
+    draw();
+  }
+  requestAnimationFrame(animate);
+}
+
+function move(direction) {
+  target = Math.max(391, Math.min(720, target + direction * 36));
+  if (paused) { trolley = target; draw(); }
+}
+function toggleDrop() {
+  lowered = !lowered;
+  dropButton.textContent = lowered ? '提起币' : '放下币';
+  status.value = lowered ? '吊钩已下放' : '吊钩收回';
+  if (paused) { rope = lowered ? ground - 174 - 176 : 74; draw(); }
+}
+function reset() {
+  target = trolley = 553;
+  rope = 74;
+  time = 0;
+  lowered = false;
+  dropButton.textContent = '放下币';
+  status.value = '吊机已复位';
+  draw();
+}
+document.querySelector('#left').onclick = () => move(-1);
+document.querySelector('#right').onclick = () => move(1);
+dropButton.onclick = toggleDrop;
+document.querySelector('#reset').onclick = reset;
+pauseButton.onclick = () => {
+  paused = !paused;
+  pauseButton.setAttribute('aria-pressed', paused);
+  pauseButton.textContent = paused ? '继续' : '暂停';
+};
+document.addEventListener('keydown', event => {
+  if (event.target instanceof HTMLButtonElement || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    move(event.key === 'ArrowLeft' ? -1 : 1);
+  } else if (event.code === 'Space' && !event.repeat) {
+    event.preventDefault();
+    toggleDrop();
+  }
+});
+if (paused) {
+  pauseButton.textContent = '继续';
+  pauseButton.setAttribute('aria-pressed', 'true');
+}
+draw();
+requestAnimationFrame(animate);
+</script>
+</html>
+
