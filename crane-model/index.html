@@ -7,8 +7,8 @@
 *{box-sizing:border-box}body{margin:0;background:#151514;color:#eee;font:15px system-ui}main{width:min(1120px,calc(100% - 28px));margin:32px auto}header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:12px}h1{font:700 21px monospace;margin:0;color:#a6d2ff}canvas{display:block;width:100%;height:auto;border:1px solid #303439;background:#151514}nav{margin-top:12px}button{background:#212529;color:#f4f2e9;border:1px solid #41484e;padding:9px 14px;cursor:pointer;font:inherit}button:focus-visible{outline:2px solid #a6d2ff}button:disabled{opacity:.45}output{color:#c9c6bb;font-size:13px}
 </style>
 <main>
-<header><h1>BidCrane / 动态吊机</h1><output id="status" aria-live="polite">吊机就绪</output></header>
-<canvas id="crane" width="1080" height="540" role="img" aria-label="深色夜空下，蓝色 ASCII 塔吊悬挂金色 Solana 币"></canvas>
+<header><h1>BidCrane / 3D 吊机</h1><output id="status" aria-live="polite">吊机就绪</output></header>
+<canvas id="crane" width="1080" height="540" role="img" aria-label="夜间工地上的立体塔吊。拖动改变视角，方向键移动，空格升降。"></canvas>
 <nav aria-label="吊机控制">
 <button id="left">← 左移</button><button id="right">右移 →</button><button id="drop">放下币</button><button id="reset">复位</button><button id="pause" aria-pressed="false">暂停</button>
 </nav>
@@ -17,167 +17,202 @@
 const canvas = document.querySelector('#crane');
 const ctx = canvas.getContext('2d');
 const status = document.querySelector('#status');
-const dropButton = document.querySelector('#drop');
-const pauseButton = document.querySelector('#pause');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const blue = '#abd3ff';
-const gold = '#ffce78';
-const ground = 486;
-let trolley = 553;
-let target = trolley;
-let rope = 74;
-let lowered = false;
-let paused = reducedMotion;
-let time = 0;
-let previous = 0;
-
-function ink(text, x, y, color = blue, size = 15) {
-  ctx.fillStyle = color;
-  ctx.font = size + 'px monospace';
-  ctx.fillText(text, x, y);
+const drop = document.querySelector('#drop');
+const pause = document.querySelector('#pause');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let paused = reduce, lowered = false, target = 0, trolley = 0, height = 160;
+let time = 0, previous = 0;
+let viewX = 252, viewY = 89;
+let drag = null;
+canvas.style.touchAction = 'pan-y';
+canvas.tabIndex = 0;
+const point = (x,y,z) => ({x,y,z});
+function project(p) {
+  const c = Math.cos(viewY / 280), s = Math.sin(viewY / 280);
+  const x = p.x * c - p.z * s;
+  const z = p.x * s + p.z * c;
+  const tilt = viewX / 900;
+  const y = p.y * Math.cos(tilt) - z * Math.sin(tilt);
+  const depth = p.y * Math.sin(tilt) + z * Math.cos(tilt);
+  const zoom = 1050 / (1050 - depth);
+  return {x: 536 + x * zoom, y: 384 - y * zoom, depth, zoom};
 }
-
-function cable(x1, y1, x2, y2, color = '#8caaca') {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1;
-  ctx.setLineDash([3, 3]);
-  ctx.beginPath();
-  ctx.moveTo(x1, y1);
-  ctx.lineTo(x2, y2);
-  ctx.stroke();
-  ctx.setLineDash([]);
+let faces = [];
+function polygon(points, color) {
+  const path = points.map(project);
+  faces.push({path,color,depth:path.reduce((sum,p)=>sum+p.depth,0)/path.length});
 }
-
-function drawYard() {
-  ctx.fillStyle = '#151514';
-  ctx.fillRect(0, 0, 1080, 540);
-  for (let i = 0; i < 108; i++) {
-    const x = (i * 157 + 30) % 1070;
-    const y = (i * i * 29 + i * 37) % 475;
-    ink(i % 8 === 0 ? '+' : '.', x, y, i % 3 ? '#3e4650' : '#6e7883', 11);
-  }
-  for (let i = 0; i < 24; i++) {
-    const rows = 3 + (i * 11 % 7);
-    for (let row = 0; row < rows; row++) {
-      ink(i % 5 === row % 5 ? '#:::#' : ':::::', 10 + i * 46, 502 - row * 9, '#32393e', 11);
+function box(x,y,z,w,h,d,colors) {
+  const a=point(x,y,z), b=point(x+w,y,z), c=point(x+w,y+h,z), e=point(x,y+h,z);
+  const f=point(x,y,z+d), g=point(x+w,y,z+d), i=point(x+w,y+h,z+d), j=point(x,y+h,z+d);
+  polygon([a,b,c,e],colors[2]); polygon([f,g,i,j],colors[0]);
+  polygon([e,c,i,j],colors[1]); polygon([a,e,j,f],colors[2]);
+  polygon([b,c,i,g],colors[1]); polygon([a,b,g,f],colors[2]);
+}
+const steel = ['#57c8ef','#a1ecff','#237393'];
+const foot = ['#20465d','#346782','#132b3a'];
+const yellow = ['#f8bf4c','#ffe199','#9b561c'];
+function beam(a,b,color,width=5) {
+  const p=project(a),q=project(b);
+  faces.push({p,q,color,width:width*(p.zoom+q.zoom)/2,depth:(p.depth+q.depth)/2});
+}
+function paint() {
+  faces.sort((a,b)=>a.depth-b.depth);
+  for (const f of faces) {
+    ctx.beginPath();
+    if (f.path) {
+      ctx.moveTo(f.path[0].x,f.path[0].y);
+      for (const p of f.path.slice(1)) ctx.lineTo(p.x,p.y);
+      ctx.closePath();
+      ctx.fillStyle=f.color;
+      ctx.fill();
+    } else {
+      ctx.moveTo(f.p.x,f.p.y);
+      ctx.lineTo(f.q.x,f.q.y);
+      ctx.strokeStyle=f.color;
+      ctx.lineWidth=f.width;
+      ctx.stroke();
     }
   }
-  ink('='.repeat(117), 13, 524, '#4b5866');
-  ink('+---------------+', 483, 511);
+  faces=[];
 }
-
-function drawTower() {
-  cable(858, 39, 355, 132);
-  cable(858, 39, 550, 132);
-  cable(858, 39, 976, 132);
-  ink('[A]', 847, 43, blue, 13);
-  for (let row = 0; row < 6; row++) {
-    const spread = row * 5;
-    ink('/', 854 - spread, 57 + row * 13);
-    ink('X', 858, 57 + row * 13);
-    ink('\\', 866 + spread, 57 + row * 13);
-  }
-  ink('+' + '='.repeat(68) + '+', 350, 138);
-  ink('|/\\'.repeat(23) + '|', 350, 154);
-  ink('+' + '='.repeat(68) + '+', 350, 171);
-  for (let row = 0; row < 24; row++) {
-    const parts = ['|\\   /||=', '| \\ / || ', '|  X  ||=', '| / \\ || ', '|/   \\||='];
-    ink(parts[row % parts.length], 825, 189 + row * 13);
-  }
-  ['  +------+', ' / //  //|', '| //  // |', '|===  ===|', '+--------+'].forEach((line, row) => ink(line, 742, 189 + row * 13));
-  ['[##][##]', '[##][##]', '+======+'].forEach((line, row) => ink(line, 926, 188 + row * 13, '#d2c5a8'));
-}
-
-function drawCoin(x, y) {
-  const radius = 85;
-  for (let row = -80; row <= 80; row += 6) {
-    for (let col = -84; col <= 84; col += 5) {
-      const distance = Math.hypot(col, row);
-      if (distance <= radius && distance > 66) {
-        const shimmer = Math.sin(col * .17 + row * .09 + time * 3);
-        ink('#', x + col - 2, y + row + 3, distance > 79 ? '#ffe0a2' : shimmer > .3 ? '#d89e45' : '#795327', 8);
-      }
+function tower() {
+  const min=224,max=272,za=-26,zb=26;
+  box(201,-9,-42,94,15,84,foot);
+  for (const x of [min,max]) for (const z of [za,zb]) box(x,-6,z,6,317,6,steel);
+  for (let y=0;y<264;y+=44) {
+    for (const z of [za,zb]) {
+      beam(point(min,y,z),point(max,y+44,z),'#51accb');
+      beam(point(max,y,z),point(min,y+44,z),'#3c8eab');
+      beam(point(min,y,z),point(max,y,z),'#8cd8f2',3);
+    }
+    for (const x of [min,max]) {
+      beam(point(x,y,za),point(x,y+44,zb),'#23617f',4);
+      beam(point(x,y,zb),point(x,y+44,za),'#295d7c',4);
     }
   }
-  for (let stripe = 0; stripe < 3; stripe++) {
-    const color = ['#20ead2', '#4fa7f9', '#a579ff'][stripe];
-    for (let row = 0; row < 4; row++) {
-      const offset = stripe === 1 ? row * 3 : -row * 3;
-      ink('/################/', x - 39 + offset, y - 32 + stripe * 25 + row * 4, color, 8);
+  const left=-340,right=358;
+  for (const z of [-18,18]) {
+    box(left,246,z,right-left,6,6,steel);
+    box(left,277,z,right-left,6,6,steel);
+    for (let x=left;x+40<=right;x+=40) {
+      beam(point(x,252,z),point(x+20,277,z),'#62bad8',4);
+      beam(point(x+20,277,z),point(x+40,252,z),'#409abb',4);
+      beam(point(x,280,-18),point(x+20,280,18),'#438baa',3);
     }
   }
+  box(226,307,-14,32,13,33,steel);
+  for (const x of [left,right]) for (const z of [-18,18]) {
+    beam(point(242,319,0),point(x,281,z),'#a8c2d8',1.5);
+  }
+  box(177,219,-26,49,29,53,foot);
+  box(180,225,27,39,16,2,['#5881a2','#a7dbf5','#234460']);
+  box(305,221,-19,43,25,43,yellow);
 }
-
+function coin(x,y,z) {
+  const radius=51, depth=11, angle=time*.65+.29;
+  function onCoin(a,r,side) {
+    const u=Math.cos(a)*r;
+    return point(x+u*Math.cos(angle)-side*Math.sin(angle),y+Math.sin(a)*r,z+u*Math.sin(angle)+side*Math.cos(angle));
+  }
+  function disc(r,side,color) {
+    polygon(Array.from({length:48},(_,i)=>onCoin(i*Math.PI/24,r,side)),color);
+  }
+  for(let i=0;i<48;i++) {
+    const a=i*Math.PI/24,b=(i+1)*Math.PI/24;
+    polygon([onCoin(a,radius,-depth/2),onCoin(b,radius,-depth/2),onCoin(b,radius,depth/2),onCoin(a,radius,depth/2)],i%2?'#d19b47':'#9d6028');
+  }
+  for(const side of [-1,1]) {
+    disc(radius,side*5.5,'#f9cb70');
+    disc(44,side*5.6,'#7d562d');
+    disc(40,side*5.7,'#171923');
+    function symbol(u,v) {
+      return point(x+u*Math.cos(angle)-side*5.9*Math.sin(angle),y+v,z+u*Math.sin(angle)+side*5.9*Math.cos(angle));
+    }
+    ['#2be9c4','#53bbef','#a588ff'].forEach((color,i)=>{
+      const y=14-i*14, slant=i===1?-6:6;
+      polygon([symbol(-23,y),symbol(17,y),symbol(17+slant,y+6),symbol(-23+slant,y+6)],color);
+    });
+  }
+}
 function draw() {
-  drawYard();
-  drawTower();
-  const swing = reducedMotion || lowered ? 0 : Math.sin(time * 2) * 5 + (trolley - target) * .12;
-  const x = trolley + swing;
-  const hookY = 174 + rope;
-  ink('{o======o}', trolley - 43, 175, gold, 14);
-  cable(trolley - 14, 180, x - 13, hookY, gold);
-  cable(trolley + 14, 180, x + 13, hookY, gold);
-  ink('[=O=]', x - 19, hookY + 5, gold, 13);
-  drawCoin(x, hookY + 91);
+  const sky=ctx.createLinearGradient(0,0,0,540);
+  sky.addColorStop(0,'#101827'); sky.addColorStop(1,'#17191e');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,1080,540);
+  for(let i=0;i<90;i++) {
+    ctx.fillStyle=i%7?'#435267':'#8499ae';
+    ctx.fillRect((i*137+18)%1080,(i*i*31+i*23)%365, i%7?1:2, i%7?1:2);
+  }
+  for(let x=-500;x<=500;x+=52) beam(point(x,-9,-280),point(x,-9,240),'#29374a',1);
+  for(let z=-280;z<=240;z+=42) beam(point(-500,-9,z),point(500,-9,z),'#29374a',1);
+  box(-25,-8,-32,66,8,64,foot);
+  paint();
+  tower();
+  const swing=reduce?0:Math.sin(time*2)*4+(trolley-target)*.09;
+  box(trolley-19,240,-15,38,13,35,yellow);
+  for(const z of [-10,10]) beam(point(trolley,241,z),point(trolley+swing,height+45,z),'#d9bc8c',1.8);
+  box(trolley+swing-12,height+42,-13,24,8,26,yellow);
+  coin(trolley+swing,height-13,2);
+  paint();
 }
-
-function animate(now) {
-  const dt = Math.min((now - previous) / 1000, .04);
-  previous = now;
-  if (!paused) {
-    time += dt;
-    trolley += (target - trolley) * Math.min(1, dt * 7);
-    const nextRope = lowered ? ground - 174 - 176 : 74 + Math.sin(time * 1.5) * 3;
-    rope += (nextRope - rope) * Math.min(1, dt * 5);
+function update(now) {
+  const dt=Math.min((now-previous)/1000,.04);
+  previous=now;
+  if(!paused) {
+    time+=dt;
+    trolley+=(target-trolley)*Math.min(1,dt*7);
+    height+=((lowered?68:160)-height)*Math.min(1,dt*4);
     draw();
   }
-  requestAnimationFrame(animate);
+  requestAnimationFrame(update);
 }
-
-function move(direction) {
-  target = Math.max(391, Math.min(720, target + direction * 36));
-  if (paused) { trolley = target; draw(); }
+function move(delta) {
+  target=Math.max(-275,Math.min(168,target+delta));
+  if(paused) { trolley=target; draw(); }
 }
-function toggleDrop() {
-  lowered = !lowered;
-  dropButton.textContent = lowered ? '提起币' : '放下币';
-  status.value = lowered ? '吊钩已下放' : '吊钩收回';
-  if (paused) { rope = lowered ? ground - 174 - 176 : 74; draw(); }
+function lift() {
+  lowered=!lowered;
+  drop.textContent=lowered?'提起币':'放下币';
+  status.value=lowered?'吊钩下放':'吊钩收回';
+  if(paused) { height=lowered?68:160; draw(); }
 }
-function reset() {
-  target = trolley = 553;
-  rope = 74;
-  time = 0;
-  lowered = false;
-  dropButton.textContent = '放下币';
-  status.value = '吊机已复位';
-  draw();
-}
-document.querySelector('#left').onclick = () => move(-1);
-document.querySelector('#right').onclick = () => move(1);
-dropButton.onclick = toggleDrop;
-document.querySelector('#reset').onclick = reset;
-pauseButton.onclick = () => {
-  paused = !paused;
-  pauseButton.setAttribute('aria-pressed', paused);
-  pauseButton.textContent = paused ? '继续' : '暂停';
+document.querySelector('#left').onclick=()=>move(-32);
+document.querySelector('#right').onclick=()=>move(32);
+drop.onclick=lift;
+document.querySelector('#reset').onclick=()=>{
+  trolley=target=0; height=160; time=0; lowered=false;
+  viewX=252; viewY=89;
+  drop.textContent='放下币'; status.value='吊机已复位'; draw();
 };
-document.addEventListener('keydown', event => {
-  if (event.target instanceof HTMLButtonElement || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-    event.preventDefault();
-    move(event.key === 'ArrowLeft' ? -1 : 1);
-  } else if (event.code === 'Space' && !event.repeat) {
-    event.preventDefault();
-    toggleDrop();
+pause.onclick=()=>{
+  paused=!paused;
+  pause.setAttribute('aria-pressed',String(paused));
+  pause.textContent=paused?'继续':'暂停';
+};
+canvas.addEventListener('pointerdown',e=>{
+  drag={x:e.clientX,y:e.clientY,id:e.pointerId};
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!drag || drag.id!==e.pointerId) return;
+  viewY=Math.max(-190,Math.min(220,viewY+(e.clientX-drag.x)*1.3));
+  viewX=Math.max(105,Math.min(425,viewX+e.clientY-drag.y));
+  drag.x=e.clientX; drag.y=e.clientY;
+  draw();
+});
+canvas.addEventListener('lostpointercapture',()=>{drag=null;});
+canvas.addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight') {
+    e.preventDefault(); move(e.key==='ArrowLeft'?-32:32);
+  } else if(e.code==='Space'&&!e.repeat) {
+    e.preventDefault(); lift();
   }
 });
-if (paused) {
-  pauseButton.textContent = '继续';
-  pauseButton.setAttribute('aria-pressed', 'true');
+if(paused) {
+  pause.textContent='继续'; pause.setAttribute('aria-pressed','true');
 }
 draw();
-requestAnimationFrame(animate);
+requestAnimationFrame(update);
 </script>
 </html>
 
